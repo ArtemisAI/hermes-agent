@@ -1104,6 +1104,17 @@ def list_authenticated_providers(
             if default_model and default_model not in groups[slug]["models"]:
                 groups[slug]["models"].append(default_model)
 
+            # Also extract from models dict (model_name -> {context_length: ...}).
+            # The ``hermes model`` setup wizard and manual config both store
+            # available models as a dict under the ``models:`` key.  Without
+            # this extraction the picker only sees the singular ``model:`` field
+            # (which may be absent) and shows 0 models for the provider.
+            models_dict = entry.get("models")
+            if isinstance(models_dict, dict):
+                for mname in models_dict:
+                    if mname and mname not in groups[slug]["models"]:
+                        groups[slug]["models"].append(mname)
+
         for slug, grp in groups.items():
             if slug.lower() in seen_slugs:
                 continue
