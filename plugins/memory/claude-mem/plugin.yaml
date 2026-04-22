@@ -1,0 +1,14 @@
+name: claude-mem
+version: 1.0.0
+description: "Claude-Mem provider for Hermes Agent with cross-engine memory sharing via pi-mem worker"
+external_dependencies:
+  - name: claude-mem-worker
+    install: "cd ~/claude-mem && npm run worker:start"
+    check: "curl -sf http://127.0.0.1:37777/api/health >/dev/null"
+hooks:
+  - on_turn_start
+  - on_session_end
+  - on_pre_compress
+  - on_memory_write
+  - on_delegation
+  - post_tool_call
