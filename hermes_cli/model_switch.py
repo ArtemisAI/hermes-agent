@@ -784,6 +784,7 @@ def list_authenticated_providers(
     user_providers: dict = None,
     custom_providers: list | None = None,
     max_models: int = 8,
+    picker_providers: list[str] | None = None,
 ) -> List[dict]:
     """Detect which providers have credentials and list their curated models.
 
@@ -801,6 +802,12 @@ def list_authenticated_providers(
       - source: str — "built-in", "models.dev", "user-config"
 
     Only includes providers that have API keys set or are user-defined endpoints.
+
+    Args:
+        picker_providers: Optional list of provider slugs to include.
+            When set, only providers whose slug matches (case-insensitive)
+            are returned. Useful for hiding built-in providers when exclusively
+            using custom endpoints. Example: ["custom"] shows only custom_providers.
     """
     import os
     from agent.models_dev import (
@@ -1174,7 +1181,7 @@ def list_authenticated_providers(
             results.append({
                 "slug": slug,
                 "name": grp["name"],
-                "is_current": slug == current_provider,
+                "is_current": slug == current_provider or slug.split(":")[0] == current_provider,
                 "is_user_defined": True,
                 "models": grp["models"],
                 "total_models": len(grp["models"]),
@@ -1182,6 +1189,11 @@ def list_authenticated_providers(
                 "api_url": grp["api_url"],
             })
             seen_slugs.add(slug.lower())
+
+    # Filter by picker_providers if configured
+    if picker_providers:
+        allowed = {p.lower().split(":")[0] for p in picker_providers}
+        results = [r for r in results if r["slug"].lower().split(":")[0] in allowed]
 
     # Sort: current provider first, then by model count descending
     results.sort(key=lambda r: (not r["is_current"], -r["total_models"]))

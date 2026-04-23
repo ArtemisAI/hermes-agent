@@ -2347,12 +2347,13 @@ class TelegramAdapter(BasePlatformAdapter):
         cleaned = re.sub(rf"(?i)@{username}\b[,:\-]*\s*", "", text).strip()
         return cleaned or text
 
-    def _should_process_message(self, message: Message, *, is_command: bool = False) -> bool:
+    def _should_process_message(self, message: Message, *, is_command: bool = False, is_voice: bool = False) -> bool:
         """Apply Telegram group trigger rules.
 
         DMs remain unrestricted. Group/supergroup messages are accepted when:
         - the chat is explicitly allowlisted in ``free_response_chats``
         - ``require_mention`` is disabled
+        - the message is a voice/audio message (always processed as direct communication)
         - the message replies to the bot
         - the bot is @mentioned
         - the text/caption matches a configured regex wake-word pattern
@@ -2365,6 +2366,9 @@ class TelegramAdapter(BasePlatformAdapter):
         recognised as mentions by :meth:`_message_mentions_bot`.
         """
         if not self._is_group_chat(message):
+            return True
+        # Voice/audio messages are always processed - they're direct communication
+        if is_voice:
             return True
         thread_id = getattr(message, "message_thread_id", None)
         if thread_id is not None:
@@ -2572,10 +2576,12 @@ class TelegramAdapter(BasePlatformAdapter):
         """Handle incoming media messages, downloading images to local cache."""
         if not update.message:
             return
-        if not self._should_process_message(update.message):
-            return
-        
         msg = update.message
+        
+        # Detect voice/audio early to bypass require_mention
+        is_voice = bool(msg.voice or msg.audio)
+        if not self._should_process_message(update.message, is_voice=is_voice):
+            return
         
         # Determine media type
         if msg.sticker:

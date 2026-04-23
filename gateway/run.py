@@ -1594,6 +1594,9 @@ class GatewayRunner:
             f"I'll respond to your message shortly."
         )
 
+        if os.getenv("HERMES_SUPPRESS_BUSY_ACK", "").lower() in ("true", "1", "yes", "on"):
+            return True
+
         thread_meta = {"thread_id": event.source.thread_id} if event.source.thread_id else None
         try:
             await adapter._send_with_retry(
@@ -5367,6 +5370,7 @@ class GatewayRunner:
         current_api_key = ""
         user_provs = None
         custom_provs = None
+        picker_provs = None
         config_path = _hermes_home / "config.yaml"
         try:
             if config_path.exists():
@@ -5377,6 +5381,7 @@ class GatewayRunner:
                     current_model = model_cfg.get("default", "")
                     current_provider = model_cfg.get("provider", current_provider)
                     current_base_url = model_cfg.get("base_url", "")
+                    picker_provs = model_cfg.get("picker_providers")
                 user_provs = cfg.get("providers")
                 try:
                     from hermes_cli.config import get_compatible_custom_providers
@@ -5412,6 +5417,7 @@ class GatewayRunner:
                         user_providers=user_provs,
                         custom_providers=custom_provs,
                         max_models=50,
+                        picker_providers=picker_provs,
                     )
                 except Exception:
                     providers = []
@@ -5523,6 +5529,7 @@ class GatewayRunner:
                     user_providers=user_provs,
                     custom_providers=custom_provs,
                     max_models=5,
+                    picker_providers=picker_provs,
                 )
                 for p in providers:
                     tag = " (current)" if p["is_current"] else ""
