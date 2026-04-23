@@ -18,7 +18,7 @@
  *   node bridge.js --port 3000 --session ~/.hermes/whatsapp/session
  */
 
-import { makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, downloadMediaMessage } from '@whiskeysockets/baileys';
+import { makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, downloadMediaMessage, Browsers } from '@whiskeysockets/baileys';
 import express from 'express';
 import { Boom } from '@hapi/boom';
 import pino from 'pino';
@@ -47,6 +47,7 @@ const IMAGE_CACHE_DIR = path.join(process.env.HOME || '~', '.hermes', 'image_cac
 const DOCUMENT_CACHE_DIR = path.join(process.env.HOME || '~', '.hermes', 'document_cache');
 const AUDIO_CACHE_DIR = path.join(process.env.HOME || '~', '.hermes', 'audio_cache');
 const PAIR_ONLY = args.includes('--pair-only');
+const PAIR_CODE_NUMBER = getArg('pair-code', '');
 const WHATSAPP_MODE = getArg('mode', process.env.WHATSAPP_MODE || 'self-chat'); // "bot" or "self-chat"
 const ALLOWED_USERS = parseAllowedUsers(process.env.WHATSAPP_ALLOWED_USERS || '');
 const DEFAULT_REPLY_PREFIX = '⚕ *Hermes Agent*\n────────────\n';
@@ -107,7 +108,7 @@ function buildLidMap() {
 }
 let lidToPhone = buildLidMap();
 
-const logger = pino({ level: 'warn' });
+const logger = pino({ level: PAIR_CODE_NUMBER ? (process.env.PAIR_LOG_LEVEL || 'info') : 'warn' });
 
 // Message queue for polling
 const messageQueue = [];
@@ -129,7 +130,11 @@ async function startSocket() {
     auth: state,
     logger,
     printQRInTerminal: false,
-    browser: ['Hermes Agent', 'Chrome', '120.0'],
+    // Pair-code flow requires the exact browser tuple documented for RC9 (see
+    // openclaw#19907) plus an unlimited query timeout to avoid premature
+    // aborts while the user types the code on the phone.
+    browser: PAIR_CODE_NUMBER ? ['Mac OS', 'Chrome', '14.4.1'] : ['Hermes Agent', 'Chrome', '120.0'],
+    defaultQueryTimeoutMs: PAIR_CODE_NUMBER ? undefined : 60_000,
     syncFullHistory: false,
     markOnlineOnConnect: false,
     // Required for Baileys 7.x: without this, incoming messages that need
@@ -143,10 +148,42 @@ async function startSocket() {
 
   sock.ev.on('creds.update', () => { saveCreds(); lidToPhone = buildLidMap(); });
 
-  sock.ev.on('connection.update', (update) => {
-    const { connection, lastDisconnect, qr } = update;
+  // Pairing-code flow: request an 8-char code after the socket connects,
+  // when the server expects pairing. Emitting it too early OR after a QR is
+  // produced is rejected — so we trigger on the first connection.update that
+  // signals an unregistered session.
+  let pairCodeRequested = false;
+  async function tryRequestPairCode(reason) {
+    if (pairCodeRequested || !PAIR_CODE_NUMBER) return;
+    pairCodeRequested = true;
+    try {
+      const digits = PAIR_CODE_NUMBER.replace(/[^0-9]/g, '');
+      const code = await sock.requestPairingCode(digits);
+      const pretty = code && code.length === 8 ? `${code.slice(0, 4)}-${code.slice(4)}` : code;
+      console.log('\n🔑 WhatsApp pairing code:');
+      console.log(`    ${pretty}`);
+      console.log(`    (raw: ${code})`);
+      console.log(`    (trigger: ${reason})`);
+      console.log('\nOn the phone: WhatsApp → Settings → Linked Devices → Link a Device → Link with phone number instead → type this code.\n');
+    } catch (err) {
+      console.error('[bridge] requestPairingCode failed:', err?.message || err);
+      pairCodeRequested = false; // allow retry on next update
+    }
+  }
 
-    if (qr) {
+  sock.ev.on('connection.update', (update) => {
+    const { connection, lastDisconnect, qr, isNewLogin } = update;
+    if (PAIR_CODE_NUMBER) {
+      console.log(`[bridge] connection.update: conn=${connection} hasQR=${!!qr} isNewLogin=${!!isNewLogin} err=${lastDisconnect?.error?.message||''}`);
+    }
+
+    // When server emits the first qr, that's the signal the handshake has
+    // progressed far enough to request a pairing code.
+    if (qr && PAIR_CODE_NUMBER && !state.creds.registered) {
+      tryRequestPairCode('first-qr');
+    }
+
+    if (qr && !PAIR_CODE_NUMBER) {
       console.log('\n📱 Scan this QR code with WhatsApp on your phone:\n');
       qrcode.generate(qr, { small: true });
       console.log('\nWaiting for scan...\n');

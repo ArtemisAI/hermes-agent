@@ -1,0 +1,33 @@
+# Baileys 7.0.0-rc.9 auth patches — see openclaw#19907
+#
+# Fixes three handshake bugs that otherwise cause 401 device_removed loops
+# and 400 bad-request on link_code_companion_reg (pairing code rejected).
+#
+# Apply with `bash patches/apply.sh` (also run automatically as a postinstall hook).
+--- a/node_modules/@whiskeysockets/baileys/lib/Utils/validate-connection.js
++++ b/node_modules/@whiskeysockets/baileys/lib/Utils/validate-connection.js
+@@ -50,12 +50,11 @@
+     const { user, device } = jidDecode(userJid);
+     const payload = {
+         ...getClientPayload(config),
+-        passive: true,
++        passive: false,
+         pull: true,
+         username: +user,
+         device: device,
+         // TODO: investigate (hard set as false atm)
+-        lidDbMigrated: false
+     };
+     return proto.ClientPayload.fromObject(payload);
+ };
+--- a/node_modules/@whiskeysockets/baileys/lib/Socket/socket.js
++++ b/node_modules/@whiskeysockets/baileys/lib/Socket/socket.js
+@@ -327,7 +327,7 @@
+                 payload: payloadEnc
+             }
+         }).finish());
+-        await noise.finishInit();
++        noise.finishInit();
+         startKeepAliveRequest();
+     };
+     const getAvailablePreKeysOnServer = async () => {
